@@ -26,6 +26,7 @@ function makeWorkspace(overrides: Partial<WorkspaceRow> = {}): WorkspaceRow {
     slug: "test-studio",
     ownerUserId: "user_1",
     timezone: "America/Denver",
+    salesTaxBasisPoints: 0,
     businessName: "Test Studio",
     legalName: null,
     photographerName: "Test Photographer",

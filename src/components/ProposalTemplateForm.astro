@@ -791,7 +791,14 @@ const presetsJson = JSON.stringify(
   const questionsList = document.querySelector<HTMLElement>("[data-questions-list]");
   const questionsEmpty = document.querySelector<HTMLElement>("[data-questions-empty]");
   const questionTpl = document.querySelector<HTMLTemplateElement>("[data-question-template]");
-  const presetSelect = document.querySelector<HTMLSelectElement>("[data-question-preset]");
+  // Select elements are read through these helpers: this project's DOM types reject
+  // HTMLSelectElement as a querySelector type argument.
+  const fieldValue = (el: Element | null | undefined): string =>
+    el && "value" in el ? String((el as unknown as { value: unknown }).value) : "";
+  const setFieldValue = (el: Element | null | undefined, value: string) => {
+    if (el && "value" in el) (el as unknown as { value: string }).value = value;
+  };
+  const presetSelect = document.querySelector("[data-question-preset]");
   const presetData = JSON.parse(
     document.querySelector<HTMLScriptElement>("[data-questionnaire-presets]")?.textContent || "[]",
   ) as { id: string; questions: PresetQuestion[] }[];
@@ -805,7 +812,7 @@ const presetsJson = JSON.stringify(
   }
 
   function syncOptionsVisibility(row: Element) {
-    const type = row.querySelector<HTMLSelectElement>("[data-question-type]")?.value;
+    const type = fieldValue(row.querySelector("[data-question-type]"));
     row
       .querySelector("[data-question-options]")
       ?.classList.toggle("hidden", type !== "select" && type !== "checkboxes");
@@ -819,9 +826,11 @@ const presetsJson = JSON.stringify(
     if (q) {
       (row.querySelector('input[name="questionId"]') as HTMLInputElement).value = q.id;
       (row.querySelector('textarea[name="questionLabel"]') as HTMLTextAreaElement).value = q.label;
-      (row.querySelector('select[name="questionType"]') as HTMLSelectElement).value = q.type;
-      (row.querySelector('select[name="questionRequired"]') as HTMLSelectElement).value =
-        q.required === false ? "no" : "yes";
+      setFieldValue(row.querySelector('select[name="questionType"]'), q.type);
+      setFieldValue(
+        row.querySelector('select[name="questionRequired"]'),
+        q.required === false ? "no" : "yes",
+      );
       (row.querySelector('textarea[name="questionOptions"]') as HTMLTextAreaElement).value = (
         q.options ?? []
       ).join("\n");
@@ -851,7 +860,7 @@ const presetsJson = JSON.stringify(
 
   document.querySelector("[data-load-preset]")?.addEventListener("click", () => {
     if (!questionsList || !presetSelect) return;
-    const preset = presetData.find((p) => p.id === presetSelect.value);
+    const preset = presetData.find((p) => p.id === fieldValue(presetSelect));
     if (!preset) return;
     const hasRows = questionsList.querySelectorAll("[data-question-row]").length > 0;
     if (hasRows && !window.confirm("Replace the questions below with this set?")) return;
