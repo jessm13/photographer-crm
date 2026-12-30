@@ -16,7 +16,16 @@ import {
 } from "../../../lib/jobs";
 import { formatCents } from "../../../lib/money";
 import { resolveError, resolveNotice } from "../../../lib/notices";
-import { balanceDueCents, describeSchedule } from "../../../lib/payments-schedule";
+import {
+  balanceDueCents,
+  DEFAULT_QUESTIONNAIRE,
+  describeSchedule,
+} from "../../../lib/payments-schedule";
+import {
+  planQuestionnaireStep,
+  questionnaireNeedsFollowUp,
+  reminderCheckpoints,
+} from "../../../lib/questionnaire";
 import {
   isAwaitingProposalSelection,
   proposalPriceRange,
@@ -52,6 +61,23 @@ const portalUrl = new URL(
 ).toString();
 const previewPortalUrl = `${portalUrl}?preview=1`;
 const balance = balanceDueCents(job.packageTotalCents, job.payments);
+const questionnaireQuestions =
+  job.proposalSnapshot?.questionnaireTemplate ??
+  job.package?.questionnaireTemplate ??
+  DEFAULT_QUESTIONNAIRE;
+const questionLabels = new Map(questionnaireQuestions.map((q) => [q.id, q.label]));
+const questionnaireState = {
+  status: job.status,
+  eventDate: job.eventDate,
+  automations: job.automations,
+  questionnaireSentAt: job.questionnaireSentAt,
+  questionnaireCompletedAt: job.questionnaireCompletedAt,
+  questionnaireReminderCount: job.questionnaireReminderCount ?? 0,
+  questionnaireLastReminderAt: job.questionnaireLastReminderAt ?? null,
+};
+const questionnaireFollowUp = questionnaireNeedsFollowUp(questionnaireState, new Date());
+const plannedReminders = reminderCheckpoints(job.automations).length;
+const questionnaireStepToday = planQuestionnaireStep(questionnaireState, new Date());
 const awaitingSelection = isAwaitingProposalSelection(job);
 const notice = resolveNotice(Astro.url.searchParams.get("notice"));
 const errorCode = Astro.url.searchParams.get("error");
@@ -1082,17 +1108,26 @@ function eventDotClass(tone: "neutral" | "accent" | "success" | "warn"): string 
             <dl class="space-y-3 text-sm">
               {Object.entries(job.questionnaireAnswers).map(([key, value]) => (
                 <div>
-                  <dt class="font-semibold text-[var(--color-ink-muted)]">{key}</dt>
+                  <dt class="font-semibold text-[var(--color-ink-muted)]">{questionLabels.get(key) ?? key}</dt>
                   <dd class="mt-1 whitespace-pre-wrap">{value}</dd>
                 </div>
               ))}
             </dl>
           ) : (
-            <p class="text-sm text-[var(--color-ink-muted)]">
-              {job.questionnaireSentAt
-                ? "Sent — waiting for answers."
-                : "Not sent yet. Cron will send based on the package timeline, or the client can open their portal when available."}
-            </p>
+            <div class="space-y-2 text-sm">
+              {questionnaireFollowUp && (
+                <p class="rounded-lg bg-amber-50 px-3 py-2 font-semibold text-amber-900">
+                  Still not answered and the session is close. This one needs a personal follow-up.
+                </p>
+              )}
+              <p class="text-[var(--color-ink-muted)]">
+                {job.questionnaireSentAt
+                  ? `Sent — waiting for answers. Reminders sent: ${job.questionnaireReminderCount ?? 0} of ${plannedReminders}.`
+                  : "Not sent yet. It goes out on the package's questionnaire timing once the job is booked."}
+                {questionnaireStepToday.kind === "reminder" &&
+                  " The next reminder goes out with today's automations."}
+              </p>
+            </div>
           )
         }
       </section>

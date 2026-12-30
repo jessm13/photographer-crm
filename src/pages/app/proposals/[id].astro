@@ -2,6 +2,7 @@
 import { and, eq } from "drizzle-orm";
 import AppLayout from "../../../layouts/AppLayout.astro";
 import ProposalTemplateForm from "../../../components/ProposalTemplateForm.astro";
+import { DEFAULT_QUESTIONNAIRE } from "../../../lib/payments-schedule";
 import { proposalTemplates } from "../../../db/schema";
 import { resolveError, resolveNotice } from "../../../lib/notices";
 import { requirePhotographerOrRedirect } from "../../../lib/request";
@@ -88,6 +89,7 @@ const error = resolveError(Astro.url.searchParams.get("error"));
       paymentSchedule: template.paymentSchedule,
       automations: template.automations,
       contractBody: template.contractBody,
+      questionnaireTemplate: template.questionnaireTemplate ?? DEFAULT_QUESTIONNAIRE,
       active: template.active,
     }}
   />

@@ -24,6 +24,7 @@ import {
   canClientEditProposalSelection,
   isAwaitingProposalSelection,
 } from "../../../lib/proposals";
+import { isQuestionRequired, questionnaireEnabled } from "../../../lib/questionnaire";
 import { getAppContext } from "../../../lib/request";
 import { sanitizePublicHttpsUrl } from "../../../lib/security";
 import { isSignWellConfigured } from "../../../lib/signwell";
@@ -107,7 +108,7 @@ const finalDueDateLabel =
 
 const showQuestionnaire =
   !isCancelled &&
-  Boolean(job.automations.questionnaireDaysBefore) &&
+  questionnaireEnabled(job.automations) &&
   (Boolean(job.questionnaireCompletedAt) ||
     (!isCompleted && (job.status === "booked" || Boolean(job.questionnaireSentAt))));
 
@@ -641,16 +642,53 @@ const remainingBalance = balanceDueCents(job.packageTotalCents, job.payments);
               <p class="text-sm text-[var(--color-ink-muted)]">Thanks — your answers were received.</p>
             ) : (
               <form class="grid gap-4" method="POST" action={`/api/c/${safeToken}/questionnaire`}>
-                {questionnaire.map((q) => (
-                  <div class="field">
-                    <label for={q.id}>{q.label}</label>
-                    {q.type === "textarea" ? (
-                      <textarea id={q.id} name={q.id} rows="3" maxlength="2000" required />
-                    ) : (
-                      <input id={q.id} name={q.id} maxlength="2000" required />
-                    )}
-                  </div>
-                ))}
+                {questionnaire.map((q) => {
+                  const required = isQuestionRequired(q);
+                  if (q.type === "checkboxes") {
+                    return (
+                      <fieldset class="field">
+                        <legend class="text-sm font-semibold">
+                          {q.label}
+                          {!required && <span class="font-normal text-[var(--color-ink-muted)]"> (optional)</span>}
+                        </legend>
+                        <div class="mt-1 grid gap-1.5">
+                          {(q.options ?? []).map((opt) => (
+                            <label class="inline-flex items-center gap-2 text-sm font-normal">
+                              <input type="checkbox" name={q.id} value={opt} class="h-4 w-4 accent-[var(--color-accent)]" />
+                              {opt}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                    );
+                  }
+                  return (
+                    <div class="field">
+                      <label for={q.id}>
+                        {q.label}
+                        {!required && <span class="font-normal text-[var(--color-ink-muted)]"> (optional)</span>}
+                      </label>
+                      {q.type === "textarea" ? (
+                        <textarea id={q.id} name={q.id} rows="3" maxlength="2000" required={required} />
+                      ) : q.type === "select" ? (
+                        <select id={q.id} name={q.id} required={required}>
+                          <option value="">Choose one</option>
+                          {(q.options ?? []).map((opt) => (
+                            <option value={opt}>{opt}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          id={q.id}
+                          name={q.id}
+                          type={q.type === "email" || q.type === "tel" || q.type === "date" ? q.type : "text"}
+                          maxlength="2000"
+                          required={required}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
                 <button class="btn btn-primary w-fit" type="submit">Submit answers</button>
               </form>
             )}

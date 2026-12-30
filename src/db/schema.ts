@@ -11,6 +11,10 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import type {
+  QuestionnaireAutomationSettings,
+  QuestionnaireQuestion,
+} from "../lib/questionnaire";
 
 /** How a package collects money. Copied onto each job at creation. */
 export type PaymentSchedule =
@@ -24,7 +28,7 @@ export type PaymentSchedule =
       finalDueDaysBefore: number;
     };
 
-export type PackageAutomations = {
+export type PackageAutomations = QuestionnaireAutomationSettings & {
   /** Days before event to send questionnaire; null = off */
   questionnaireDaysBefore: number | null;
   /** Days before final due date to email a reminder */
@@ -54,12 +58,7 @@ export type ProposalSnapshot = {
   options: ProposalPackageOption[];
   addons: ProposalAddonOption[];
   contractTemplate: string;
-  questionnaireTemplate?: {
-    id: string;
-    label: string;
-    type: "text" | "textarea" | "select";
-    options?: string[];
-  }[];
+  questionnaireTemplate?: QuestionnaireQuestion[];
 };
 
 export type ProposalSelection = {
@@ -142,6 +141,7 @@ export const messageChannelEnum = pgEnum("message_channel", ["email", "sms"]);
 
 export const messageTriggerEnum = pgEnum("message_trigger", [
   "questionnaire",
+  "questionnaire_reminder",
   "final_payment_reminder",
   "gallery_ready",
   "before_event",
@@ -260,9 +260,7 @@ export const packages = pgTable(
     paymentSchedule: jsonb("payment_schedule").$type<PaymentSchedule>().notNull(),
     automations: jsonb("automations").$type<PackageAutomations>().notNull(),
     contractBody: text("contract_body"),
-    questionnaireTemplate: jsonb("questionnaire_template").$type<
-      { id: string; label: string; type: "text" | "textarea" | "select"; options?: string[] }[]
-    >(),
+    questionnaireTemplate: jsonb("questionnaire_template").$type<QuestionnaireQuestion[]>(),
     active: boolean("active").notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -291,9 +289,7 @@ export const proposalTemplates = pgTable(
     paymentSchedule: jsonb("payment_schedule").$type<PaymentSchedule>().notNull(),
     automations: jsonb("automations").$type<PackageAutomations>().notNull(),
     contractBody: text("contract_body"),
-    questionnaireTemplate: jsonb("questionnaire_template").$type<
-      { id: string; label: string; type: "text" | "textarea" | "select"; options?: string[] }[]
-    >(),
+    questionnaireTemplate: jsonb("questionnaire_template").$type<QuestionnaireQuestion[]>(),
     active: boolean("active").notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -384,6 +380,11 @@ export const jobs = pgTable(
     questionnaireAnswers: jsonb("questionnaire_answers").$type<
       Record<string, string>
     >(),
+    /** How many questionnaire reminders have gone out after the first ask */
+    questionnaireReminderCount: integer("questionnaire_reminder_count").notNull().default(0),
+    questionnaireLastReminderAt: timestamp("questionnaire_last_reminder_at", {
+      withTimezone: true,
+    }),
     finalReminderSentAt: timestamp("final_reminder_sent_at", {
       withTimezone: true,
     }),

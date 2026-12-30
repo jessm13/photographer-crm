@@ -31,7 +31,7 @@ export const NOTICE_MESSAGES = {
   marked_paid: "Payment marked as paid.",
   questionnaire_submitted: "Questionnaire submitted — thank you!",
   questionnaire_already_submitted: "Questionnaire was already submitted.",
-  questionnaire_invalid: "Please answer at least one questionnaire field.",
+  questionnaire_invalid: "Please answer the questions that aren't marked optional, then submit again.",
   signwell_not_configured: "E-sign is not configured.",
   signwell_no_document: "No SignWell document has been created for this job yet.",
   signwell_missing_contact_email: "Set a studio contact email in Settings first.",
@@ -157,6 +157,8 @@ export const ERROR_MESSAGES = {
     "Add at least one required package option to this proposal template.",
   invalid_payment_schedule:
     "Please enter valid retainer and final balance terms.",
+  invalid_questionnaire:
+    "Please check the questionnaire: every pick-one or pick-any question needs at least one choice, and reminder days must be whole numbers like 35, 21, 14.",
   proposal_template_save_failed:
     "Could not save proposal template. Please try again.",
   unauthorized_workspace:

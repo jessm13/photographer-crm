@@ -5,6 +5,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
 import { bookings, inquiries, jobs } from "../../db/schema";
 import { formatCents } from "../../lib/money";
 import { balanceDueCents } from "../../lib/payments-schedule";
+import { questionnaireNeedsFollowUp } from "../../lib/questionnaire";
 import { requirePhotographerOrRedirect } from "../../lib/request";
 import { statusClass, statusLabel } from "../../lib/status";
 
@@ -30,6 +31,11 @@ const [openJobs, newInquiries, upcomingCalls] = await Promise.all([
       packageTotalCents: true,
       clientSignedAt: true,
       photographerSignedAt: true,
+      automations: true,
+      questionnaireSentAt: true,
+      questionnaireCompletedAt: true,
+      questionnaireReminderCount: true,
+      questionnaireLastReminderAt: true,
     },
     with: { client: { columns: { name: true } }, payments: true },
     orderBy: [asc(jobs.eventDate)],
@@ -91,6 +97,15 @@ const tasks: Task[] = [
       tone: "bg-sky-50 text-sky-800",
       title: `Counter-sign ${job.client.name}'s contract`,
       detail: `${job.title} · signed ${fmt(job.clientSignedAt!, { month: "short", day: "numeric" })}`,
+    })),
+  ...openJobs
+    .filter((job) => questionnaireNeedsFollowUp(job, now))
+    .map((job) => ({
+      href: `/app/jobs/${job.id}`,
+      icon: "clock" as const,
+      tone: "bg-amber-50 text-amber-900",
+      title: `Follow up on ${job.client.name}'s questionnaire`,
+      detail: `${job.title} · session ${fmt(job.eventDate, { month: "short", day: "numeric" })}`,
     })),
   ...committedJobs.flatMap((job) =>
     job.payments

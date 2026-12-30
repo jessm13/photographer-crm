@@ -2,7 +2,6 @@ import type { APIRoute } from "astro";
 import { eq } from "drizzle-orm";
 import { proposalTemplates } from "../../../db/schema";
 import { createId } from "../../../lib/id";
-import { DEFAULT_QUESTIONNAIRE } from "../../../lib/payments-schedule";
 import {
   buildWeddingProposalPreset,
   parseProposalTemplateForm,
@@ -38,7 +37,7 @@ export const POST: APIRoute = async (context) => {
       paymentSchedule: preset.paymentSchedule,
       automations: preset.automations,
       contractBody: preset.contractBody,
-      questionnaireTemplate: DEFAULT_QUESTIONNAIRE,
+      questionnaireTemplate: preset.questionnaireTemplate,
       active: preset.active,
       sortOrder: existing.length,
     });
@@ -76,7 +75,7 @@ export const POST: APIRoute = async (context) => {
       paymentSchedule: data.paymentSchedule,
       automations: data.automations,
       contractBody: data.contractBody,
-      questionnaireTemplate: DEFAULT_QUESTIONNAIRE,
+      questionnaireTemplate: data.questionnaireTemplate,
       active: data.active,
       sortOrder: existing.length,
     });

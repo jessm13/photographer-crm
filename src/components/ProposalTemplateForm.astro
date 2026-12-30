@@ -5,6 +5,14 @@ import type {
   ProposalAddonOption,
   ProposalPackageOption,
 } from "../db/schema";
+import {
+  DEFAULT_QUESTIONNAIRE_REMINDERS,
+  QUESTION_TYPES,
+  hasChoices,
+  isQuestionRequired,
+  type QuestionnaireQuestion,
+} from "../lib/questionnaire";
+import { QUESTIONNAIRE_PRESETS } from "../lib/questionnaire-presets";
 import { CONTRACT_MERGE_FIELDS } from "../lib/studio";
 
 type Props = {
@@ -21,6 +29,7 @@ type Props = {
     paymentSchedule: PaymentSchedule;
     automations: PackageAutomations;
     contractBody: string | null;
+    questionnaireTemplate: QuestionnaireQuestion[];
     active: boolean;
   };
 };
@@ -47,6 +56,16 @@ const finalDueDaysBefore =
   initial.paymentSchedule.mode === "retainer_then_final"
     ? initial.paymentSchedule.finalDueDaysBefore
     : 30;
+
+const qa = initial.automations;
+const reminderDaysDisplay = (qa.questionnaireReminderDaysBefore ?? []).join(", ");
+const reminderGap =
+  qa.questionnaireReminderMinGapDays ??
+  DEFAULT_QUESTIONNAIRE_REMINDERS.questionnaireReminderMinGapDays;
+const followUpDisplay = qa.questionnaireFollowUpDaysBefore ?? "";
+const presetsJson = JSON.stringify(
+  QUESTIONNAIRE_PRESETS.map((p) => ({ id: p.id, questions: p.questions })),
+).replace(/</g, "\\u003c");
 ---
 
 <form class="grid max-w-3xl gap-6" method="POST" action={action}>
@@ -341,19 +360,6 @@ const finalDueDaysBefore =
 
     <div class="grid gap-4 sm:grid-cols-2">
       <div class="field">
-        <label for="questionnaireDaysBefore">Send questionnaire (days before event)</label>
-        <input
-          id="questionnaireDaysBefore"
-          name="questionnaireDaysBefore"
-          type="number"
-          min="0"
-          max="365"
-          step="1"
-          placeholder="Leave blank to disable"
-          value={initial.automations.questionnaireDaysBefore ?? ""}
-        />
-      </div>
-      <div class="field">
         <label for="finalReminderDaysBeforeDue">Final payment reminder (days before due)</label>
         <input
           id="finalReminderDaysBeforeDue"
@@ -366,6 +372,151 @@ const finalDueDaysBefore =
         />
       </div>
     </div>
+  </section>
+
+  <section class="panel grid gap-4">
+    <div>
+      <h2 class="text-lg font-semibold">Questionnaire &amp; reminders</h2>
+      <p class="mt-1 text-sm text-[var(--color-ink-muted)]">
+        Clients answer these in their portal. Reminders stop as soon as answers come in.
+      </p>
+    </div>
+
+    <label class="inline-flex w-fit items-center gap-2 text-sm font-semibold">
+      <input
+        type="checkbox"
+        name="questionnaireSendAtBooking"
+        checked={qa.questionnaireSendAtBooking === true}
+        class="h-4 w-4 accent-[var(--color-accent)]"
+      />
+      Send the questionnaire as soon as they book
+    </label>
+
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div class="field">
+        <label for="questionnaireDaysBefore">Or send it this many days before the session</label>
+        <input
+          id="questionnaireDaysBefore"
+          name="questionnaireDaysBefore"
+          type="number"
+          min="0"
+          max="365"
+          step="1"
+          placeholder="Leave blank to skip"
+          value={qa.questionnaireDaysBefore ?? ""}
+        />
+      </div>
+      <div class="field">
+        <label for="questionnaireReminderDaysBefore">Reminders (days before the session)</label>
+        <input
+          id="questionnaireReminderDaysBefore"
+          name="questionnaireReminderDaysBefore"
+          placeholder="e.g. 35, 21, 14 (blank = no reminders)"
+          value={reminderDaysDisplay}
+        />
+      </div>
+      <div class="field">
+        <label for="questionnaireReminderMinGapDays">Keep emails at least this many days apart</label>
+        <input
+          id="questionnaireReminderMinGapDays"
+          name="questionnaireReminderMinGapDays"
+          type="number"
+          min="1"
+          max="60"
+          step="1"
+          value={reminderGap}
+        />
+      </div>
+      <div class="field">
+        <label for="questionnaireFollowUpDaysBefore">Flag for a personal follow-up (days before)</label>
+        <input
+          id="questionnaireFollowUpDaysBefore"
+          name="questionnaireFollowUpDaysBefore"
+          type="number"
+          min="0"
+          max="365"
+          step="1"
+          placeholder="Leave blank to never flag"
+          value={followUpDisplay}
+        />
+      </div>
+    </div>
+    <p class="text-xs text-[var(--color-ink-muted)]">
+      Each reminder waits until the session is within its number of days and the last email is old enough.
+      Booked months ahead: one email now, then reminders as the date gets close. Booked a month out: about one a week.
+    </p>
+
+    <label class="inline-flex w-fit items-center gap-2 text-sm font-semibold">
+      <input
+        type="checkbox"
+        name="questionnaireCopySecondContact"
+        checked={qa.questionnaireCopySecondContact === true}
+        class="h-4 w-4 accent-[var(--color-accent)]"
+      />
+      Also email the client's second contact (for example, the senior when mom is the main contact)
+    </label>
+
+    <div class="flex flex-wrap items-end justify-between gap-3 border-t border-[var(--color-line)] pt-4">
+      <h3 class="font-semibold">Questions</h3>
+      <div class="flex flex-wrap items-end gap-2">
+        <select aria-label="Question set" data-question-preset>
+          {QUESTIONNAIRE_PRESETS.map((p) => (
+            <option value={p.id}>{p.name}</option>
+          ))}
+        </select>
+        <button type="button" class="btn btn-secondary" data-load-preset>Use this set</button>
+        <button type="button" class="btn btn-secondary" data-add-question>+ Add question</button>
+      </div>
+    </div>
+
+    <div class="grid gap-3" data-questions-list>
+      {
+        initial.questionnaireTemplate.map((q) => (
+          <div class="rounded-xl border border-[var(--color-line)] bg-white p-4 grid gap-3" data-question-row>
+            <input type="hidden" name="questionId" value={q.id} />
+            <div class="field">
+              <label>Question</label>
+              <textarea name="questionLabel" rows="2" maxlength="500" placeholder="e.g. What High School are you graduating from?">{q.label}</textarea>
+            </div>
+            <div class="grid gap-3 sm:grid-cols-[1fr_1fr]">
+              <div class="field">
+                <label>Answer type</label>
+                <select name="questionType" data-question-type>
+                  {QUESTION_TYPES.map((t) => (
+                    <option value={t.value} selected={t.value === q.type}>{t.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div class="field">
+                <label>Required?</label>
+                <select name="questionRequired">
+                  <option value="yes" selected={isQuestionRequired(q)}>Required</option>
+                  <option value="no" selected={!(isQuestionRequired(q))}>Optional</option>
+                </select>
+              </div>
+            </div>
+            <div class:list={["field", !hasChoices(q.type) && "hidden"]} data-question-options>
+              <label>Choices (one per line)</label>
+              <textarea name="questionOptions" rows="3" maxlength="2500">{(q.options ?? []).join("\n")}</textarea>
+            </div>
+            <div class="flex justify-end gap-2">
+              <button type="button" class="btn btn-secondary py-1.5 text-xs" data-move-up>Move up</button>
+              <button type="button" class="btn btn-secondary py-1.5 text-xs" data-move-down>Move down</button>
+              <button type="button" class="btn btn-secondary py-1.5 text-xs text-rose-800 hover:border-rose-300" data-remove-row>Remove</button>
+            </div>
+          </div>
+        ))
+      }
+    </div>
+    <p
+      class:list={[
+        "text-sm text-[var(--color-ink-muted)]",
+        initial.questionnaireTemplate.length > 0 && "hidden",
+      ]}
+      data-questions-empty
+    >
+      No questions yet. Pick a question set above, or add your own.
+    </p>
   </section>
 
   <section class="panel grid gap-4">
@@ -471,6 +622,43 @@ const finalDueDaysBefore =
       </div>
     </div>
   </template>
+  <template data-question-template>
+    <div class="rounded-xl border border-[var(--color-line)] bg-white p-4 grid gap-3" data-question-row>
+            <input type="hidden" name="questionId" value={""} />
+            <div class="field">
+              <label>Question</label>
+              <textarea name="questionLabel" rows="2" maxlength="500" placeholder="e.g. What High School are you graduating from?">{""}</textarea>
+            </div>
+            <div class="grid gap-3 sm:grid-cols-[1fr_1fr]">
+              <div class="field">
+                <label>Answer type</label>
+                <select name="questionType" data-question-type>
+                  {QUESTION_TYPES.map((t) => (
+                    <option value={t.value} selected={t.value === "text"}>{t.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div class="field">
+                <label>Required?</label>
+                <select name="questionRequired">
+                  <option value="yes" selected={true}>Required</option>
+                  <option value="no" selected={!(true)}>Optional</option>
+                </select>
+              </div>
+            </div>
+            <div class="field hidden" data-question-options>
+              <label>Choices (one per line)</label>
+              <textarea name="questionOptions" rows="3" maxlength="2500">{""}</textarea>
+            </div>
+            <div class="flex justify-end gap-2">
+              <button type="button" class="btn btn-secondary py-1.5 text-xs" data-move-up>Move up</button>
+              <button type="button" class="btn btn-secondary py-1.5 text-xs" data-move-down>Move down</button>
+              <button type="button" class="btn btn-secondary py-1.5 text-xs text-rose-800 hover:border-rose-300" data-remove-row>Remove</button>
+            </div>
+    </div>
+  </template>
+
+  <script type="application/json" data-questionnaire-presets set:html={presetsJson}></script>
 </form>
 
 <script>
@@ -592,4 +780,83 @@ const finalDueDaysBefore =
         proposalContractTextarea.setSelectionRange(caret, caret);
       });
     });
+  // --- Questionnaire editor ---
+  type PresetQuestion = {
+    id: string;
+    label: string;
+    type: string;
+    options?: string[];
+    required?: boolean;
+  };
+  const questionsList = document.querySelector<HTMLElement>("[data-questions-list]");
+  const questionsEmpty = document.querySelector<HTMLElement>("[data-questions-empty]");
+  const questionTpl = document.querySelector<HTMLTemplateElement>("[data-question-template]");
+  const presetSelect = document.querySelector<HTMLSelectElement>("[data-question-preset]");
+  const presetData = JSON.parse(
+    document.querySelector<HTMLScriptElement>("[data-questionnaire-presets]")?.textContent || "[]",
+  ) as { id: string; questions: PresetQuestion[] }[];
+
+  function syncQuestionsEmpty() {
+    if (!questionsList || !questionsEmpty) return;
+    questionsEmpty.classList.toggle(
+      "hidden",
+      questionsList.querySelectorAll("[data-question-row]").length > 0,
+    );
+  }
+
+  function syncOptionsVisibility(row: Element) {
+    const type = row.querySelector<HTMLSelectElement>("[data-question-type]")?.value;
+    row
+      .querySelector("[data-question-options]")
+      ?.classList.toggle("hidden", type !== "select" && type !== "checkboxes");
+  }
+
+  function addQuestionRow(q?: PresetQuestion) {
+    if (!questionsList || !questionTpl) return null;
+    const fragment = questionTpl.content.cloneNode(true) as DocumentFragment;
+    const row = fragment.querySelector("[data-question-row]");
+    if (!row) return null;
+    if (q) {
+      (row.querySelector('input[name="questionId"]') as HTMLInputElement).value = q.id;
+      (row.querySelector('textarea[name="questionLabel"]') as HTMLTextAreaElement).value = q.label;
+      (row.querySelector('select[name="questionType"]') as HTMLSelectElement).value = q.type;
+      (row.querySelector('select[name="questionRequired"]') as HTMLSelectElement).value =
+        q.required === false ? "no" : "yes";
+      (row.querySelector('textarea[name="questionOptions"]') as HTMLTextAreaElement).value = (
+        q.options ?? []
+      ).join("\n");
+    }
+    syncOptionsVisibility(row);
+    questionsList.appendChild(fragment);
+    return questionsList.lastElementChild;
+  }
+
+  if (questionsList) {
+    wireRowControls(questionsList, "[data-question-row]", 0);
+    questionsList.addEventListener("click", () => syncQuestionsEmpty());
+    questionsList.addEventListener("change", (event) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.matches("[data-question-type]")) {
+        const row = target.closest("[data-question-row]");
+        if (row) syncOptionsVisibility(row);
+      }
+    });
+  }
+
+  document.querySelector("[data-add-question]")?.addEventListener("click", () => {
+    const row = addQuestionRow();
+    syncQuestionsEmpty();
+    row?.querySelector<HTMLTextAreaElement>('textarea[name="questionLabel"]')?.focus();
+  });
+
+  document.querySelector("[data-load-preset]")?.addEventListener("click", () => {
+    if (!questionsList || !presetSelect) return;
+    const preset = presetData.find((p) => p.id === presetSelect.value);
+    if (!preset) return;
+    const hasRows = questionsList.querySelectorAll("[data-question-row]").length > 0;
+    if (hasRows && !window.confirm("Replace the questions below with this set?")) return;
+    questionsList.innerHTML = "";
+    preset.questions.forEach((q) => addQuestionRow(q));
+    syncQuestionsEmpty();
+  });
 </script>

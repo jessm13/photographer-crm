@@ -8,6 +8,8 @@ import {
   DEFAULT_WEDDING_SCHEDULE,
 } from "../../../lib/payments-schedule";
 import { buildWeddingProposalPreset } from "../../../lib/proposals";
+import { DEFAULT_QUESTIONNAIRE_REMINDERS } from "../../../lib/questionnaire";
+import { STARTER_QUESTIONNAIRE } from "../../../lib/questionnaire-presets";
 import { requirePhotographerOrRedirect } from "../../../lib/request";
 
 const auth = await requirePhotographerOrRedirect(Astro);
@@ -35,8 +37,15 @@ const initial = useWeddingPreset
       ],
       addons: [],
       paymentSchedule: DEFAULT_WEDDING_SCHEDULE,
-      automations: DEFAULT_WEDDING_AUTOMATIONS,
+      automations: {
+        ...DEFAULT_WEDDING_AUTOMATIONS,
+        ...DEFAULT_QUESTIONNAIRE_REMINDERS,
+        questionnaireReminderDaysBefore: [
+          ...DEFAULT_QUESTIONNAIRE_REMINDERS.questionnaireReminderDaysBefore,
+        ],
+      },
       contractBody: null,
+      questionnaireTemplate: STARTER_QUESTIONNAIRE,
       active: true,
     };
 ---

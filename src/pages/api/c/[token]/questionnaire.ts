@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { jobs } from "../../../../db/schema";
 import { getJobByClientToken } from "../../../../lib/jobs";
 import { DEFAULT_QUESTIONNAIRE } from "../../../../lib/payments-schedule";
+import { isQuestionRequired, normalizeAnswer } from "../../../../lib/questionnaire";
 import { getAppContext } from "../../../../lib/request";
 import { checkRateLimit, getClientIp } from "../../../../lib/security";
 import {
@@ -47,23 +48,26 @@ export const POST: APIRoute = async (context) => {
     job.proposalSnapshot?.questionnaireTemplate ??
     job.package?.questionnaireTemplate ??
     DEFAULT_QUESTIONNAIRE;
-  const allowedIds = new Set(template.map((q) => q.id));
-
   const form = await context.request.formData();
   const answers: Record<string, string> = Object.create(null) as Record<
     string,
     string
   >;
 
-  for (const [key, value] of form.entries()) {
-    if (!allowedIds.has(key)) continue;
-    if (typeof value !== "string") continue;
-    const trimmed = value.trim();
-    if (!trimmed) continue;
-    answers[key] = trimmed.slice(0, MAX_ANSWER_LENGTH);
+  let missingRequired = false;
+  for (const question of template) {
+    const values = form
+      .getAll(question.id)
+      .filter((v): v is string => typeof v === "string");
+    const answer = normalizeAnswer(question, values, MAX_ANSWER_LENGTH);
+    if (answer) {
+      answers[question.id] = answer;
+    } else if (isQuestionRequired(question)) {
+      missingRequired = true;
+    }
   }
 
-  if (Object.keys(answers).length === 0) {
+  if (missingRequired || Object.keys(answers).length === 0) {
     return context.redirect(`/c/${safeToken}?notice=questionnaire_invalid`);
   }
 

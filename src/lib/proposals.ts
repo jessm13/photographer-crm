@@ -17,6 +17,12 @@ import {
   DEFAULT_WEDDING_AUTOMATIONS,
   DEFAULT_WEDDING_SCHEDULE,
 } from "./payments-schedule";
+import {
+  DEFAULT_QUESTIONNAIRE_REMINDERS,
+  parseDayList,
+  parseQuestionnaireForm,
+  type QuestionnaireQuestion,
+} from "./questionnaire";
 import { buildStudioMergeVars, type WorkspaceStudioInfo } from "./studio";
 
 const optionSchema = z.object({
@@ -44,6 +50,7 @@ export type ParsedProposalTemplate = {
   paymentSchedule: PaymentSchedule;
   automations: PackageAutomations;
   contractBody: string | null;
+  questionnaireTemplate: QuestionnaireQuestion[];
   active: boolean;
 };
 
@@ -104,6 +111,7 @@ export function buildWeddingProposalPreset(): ParsedProposalTemplate {
     paymentSchedule: DEFAULT_WEDDING_SCHEDULE,
     automations: DEFAULT_WEDDING_AUTOMATIONS,
     contractBody: null,
+    questionnaireTemplate: DEFAULT_QUESTIONNAIRE,
     active: true,
   };
 }
@@ -128,7 +136,7 @@ export async function seedDefaultProposalTemplates(db: Db, workspaceId: string) 
     paymentSchedule: preset.paymentSchedule,
     automations: preset.automations,
     contractBody: preset.contractBody,
-    questionnaireTemplate: DEFAULT_QUESTIONNAIRE,
+    questionnaireTemplate: preset.questionnaireTemplate,
     active: preset.active,
     sortOrder: 0,
   });
@@ -142,7 +150,8 @@ export type ProposalTemplateParseResult =
         | "invalid_proposal_template"
         | "proposal_options_required"
         | "invalid_amount"
-        | "invalid_payment_schedule";
+        | "invalid_payment_schedule"
+        | "invalid_questionnaire";
     };
 
 function parseDollarsField(raw: string): number | null {
@@ -347,6 +356,54 @@ export function parseProposalTemplateForm(
     return { ok: false, errorCode: "invalid_proposal_template" };
   }
 
+  // Questionnaire reminders
+  const questionnaireSendAtBooking = form.get("questionnaireSendAtBooking") === "on";
+  const reminderDays = parseDayList(
+    String(form.get("questionnaireReminderDaysBefore") ?? ""),
+  );
+  if (reminderDays === null) {
+    return { ok: false, errorCode: "invalid_questionnaire" };
+  }
+  const gapRaw = String(
+    form.get("questionnaireReminderMinGapDays") ??
+      DEFAULT_QUESTIONNAIRE_REMINDERS.questionnaireReminderMinGapDays,
+  ).trim();
+  const questionnaireReminderMinGapDays = Number(gapRaw || "6");
+  if (
+    !Number.isInteger(questionnaireReminderMinGapDays) ||
+    questionnaireReminderMinGapDays < 1 ||
+    questionnaireReminderMinGapDays > 60
+  ) {
+    return { ok: false, errorCode: "invalid_questionnaire" };
+  }
+  const followUpRaw = String(form.get("questionnaireFollowUpDaysBefore") ?? "").trim();
+  let questionnaireFollowUpDaysBefore: number | null = null;
+  if (followUpRaw !== "") {
+    const days = Number(followUpRaw);
+    if (!Number.isInteger(days) || days < 0 || days > 365) {
+      return { ok: false, errorCode: "invalid_questionnaire" };
+    }
+    questionnaireFollowUpDaysBefore = days;
+  }
+  const questionnaireCopySecondContact =
+    form.get("questionnaireCopySecondContact") === "on";
+
+  // Questionnaire questions (older forms without the editor keep the starter questions)
+  let questionnaireTemplate: QuestionnaireQuestion[] = DEFAULT_QUESTIONNAIRE;
+  if (form.has("questionLabel")) {
+    const parsedQuestions = parseQuestionnaireForm(form);
+    if (!parsedQuestions) {
+      return { ok: false, errorCode: "invalid_questionnaire" };
+    }
+    questionnaireTemplate = parsedQuestions;
+  }
+  if (
+    (questionnaireDaysBefore != null || questionnaireSendAtBooking) &&
+    questionnaireTemplate.length === 0
+  ) {
+    return { ok: false, errorCode: "invalid_questionnaire" };
+  }
+
   return {
     ok: true,
     data: {
@@ -360,8 +417,14 @@ export function parseProposalTemplateForm(
       automations: {
         questionnaireDaysBefore,
         finalReminderDaysBeforeDue,
+        questionnaireSendAtBooking,
+        questionnaireReminderDaysBefore: reminderDays,
+        questionnaireReminderMinGapDays,
+        questionnaireFollowUpDaysBefore,
+        questionnaireCopySecondContact,
       },
       contractBody: contractBodyRaw || null,
+      questionnaireTemplate,
       active,
     },
   };

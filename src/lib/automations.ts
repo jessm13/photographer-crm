@@ -5,6 +5,7 @@ import { resolveBrand } from "./brand";
 import { sendEmail } from "./email";
 import type { AppEnv } from "./env";
 import { addDays } from "./payments-schedule";
+import { planQuestionnaireStep } from "./questionnaire";
 import { sendSms } from "./sms";
 import {
   buildJobTemplateVars,
@@ -65,6 +66,7 @@ export async function runDailyAutomations(db: Db, env: AppEnv) {
   }
 
   let questionnaires = 0;
+  let questionnaireReminders = 0;
   let reminders = 0;
   let customEmails = 0;
   let smsSent = 0;
@@ -82,96 +84,130 @@ export async function runDailyAutomations(db: Db, env: AppEnv) {
     const brand = resolveBrand(job.workspace);
     const isCompleted = job.status === "completed";
 
-    // 1. Built-in / package-driven: Questionnaire reminder
-    const daysBefore = job.automations.questionnaireDaysBefore;
-    if (
-      !isCompleted &&
-      daysBefore != null &&
-      !job.questionnaireSentAt &&
-      !job.questionnaireCompletedAt &&
-      job.status === "booked"
-    ) {
-      const sendOn = startOfUtcDay(addDays(job.eventDate, -daysBefore));
-      if (sendOn.getTime() <= today.getTime()) {
-        const qTemplates = workspaceTemplates.filter(
-          (t) => t.trigger === "questionnaire",
-        );
-        if (qTemplates.length > 0) {
-          const vars = buildJobTemplateVars({
-            studio: job.workspace,
-            timezone: job.workspace.timezone,
-            clientName: job.client.name,
-            jobTitle: job.title,
-            packageName: job.package?.name,
-            eventDate: job.eventDate,
-            packageTotalCents: job.packageTotalCents,
-            payments: job.payments,
-            portalUrl,
-          });
+    // 1. Built-in / package-driven: Questionnaire first ask + follow-up reminders
+    const step = planQuestionnaireStep(
+      {
+        status: job.status,
+        eventDate: job.eventDate,
+        automations: job.automations,
+        questionnaireSentAt: job.questionnaireSentAt,
+        questionnaireCompletedAt: job.questionnaireCompletedAt,
+        questionnaireReminderCount: job.questionnaireReminderCount ?? 0,
+        questionnaireLastReminderAt: job.questionnaireLastReminderAt ?? null,
+      },
+      today,
+    );
+    if (!isCompleted && step.kind !== "none") {
+      const isReminder = step.kind === "reminder";
+      const kind = isReminder ? "questionnaire_reminder" : "questionnaire";
+      // Reminders use their own templates; fall back to the first-ask wording if none are enabled.
+      let qTemplates = workspaceTemplates.filter((t) => t.trigger === kind);
+      if (isReminder && qTemplates.length === 0) {
+        qTemplates = workspaceTemplates.filter((t) => t.trigger === "questionnaire");
+      }
+      if (qTemplates.length > 0) {
+        const vars = buildJobTemplateVars({
+          studio: job.workspace,
+          timezone: job.workspace.timezone,
+          clientName: job.client.name,
+          jobTitle: job.title,
+          packageName: job.package?.name,
+          eventDate: job.eventDate,
+          packageTotalCents: job.packageTotalCents,
+          payments: job.payments,
+          portalUrl,
+        });
 
-          let processedAny = false;
+        const recipients = [job.client.email];
+        const secondEmail = job.client.secondaryEmail?.trim();
+        if (
+          job.automations.questionnaireCopySecondContact &&
+          secondEmail &&
+          secondEmail.toLowerCase() !== job.client.email.toLowerCase()
+        ) {
+          recipients.push(secondEmail);
+        }
+        const fallbackSubject = isReminder
+          ? "Quick reminder: your questionnaire"
+          : "Questionnaire for your upcoming session";
 
-          for (const tpl of qTemplates) {
-            if (tpl.channel === "email") {
+        let processedAny = false;
+
+        for (const tpl of qTemplates) {
+          if (tpl.channel === "email") {
+            const subject =
+              renderEmailSubject(tpl.subject || fallbackSubject, vars) || fallbackSubject;
+            const html = renderBrandedTemplateEmail({
+              brand,
+              studioName: studio,
+              studioInfo: job.workspace,
+              bodyTemplate: tpl.body,
+              ctaLabel: tpl.ctaLabel,
+              portalUrl,
+              vars,
+            });
+            for (const to of recipients) {
               try {
-                const subject =
-                  renderEmailSubject(
-                    tpl.subject || "Questionnaire for your upcoming session",
-                    vars,
-                  ) || "Questionnaire for your upcoming session";
                 await sendEmail(db, env, {
                   workspaceId: job.workspaceId,
                   jobId: job.id,
-                  kind: "questionnaire",
-                  to: job.client.email,
+                  kind,
+                  to,
                   replyTo: job.workspace.contactEmail,
                   subject,
-                  html: renderBrandedTemplateEmail({
-                    brand,
-                    studioName: studio,
-                    studioInfo: job.workspace,
-                    bodyTemplate: tpl.body,
-                    ctaLabel: tpl.ctaLabel,
-                    portalUrl,
-                    vars,
-                  }),
+                  html,
                 });
                 processedAny = true;
               } catch (err) {
                 console.error("Questionnaire email failed", {
                   jobId: job.id,
                   templateId: tpl.id,
-                  err,
-                });
-              }
-            } else if (tpl.channel === "sms" && job.client.phone) {
-              try {
-                const sms = await sendSms(db, env, {
-                  workspaceId: job.workspaceId,
-                  jobId: job.id,
-                  kind: "questionnaire",
-                  to: job.client.phone,
-                  body: renderMessageText(tpl.body, vars),
-                });
-                if (sms.sent) {
-                  smsSent += 1;
-                  processedAny = true;
-                }
-              } catch (err) {
-                console.error("Questionnaire SMS failed", {
-                  jobId: job.id,
-                  templateId: tpl.id,
+                  kind,
                   err,
                 });
               }
             }
+          } else if (tpl.channel === "sms" && job.client.phone) {
+            try {
+              const sms = await sendSms(db, env, {
+                workspaceId: job.workspaceId,
+                jobId: job.id,
+                kind,
+                to: job.client.phone,
+                body: renderMessageText(tpl.body, vars),
+              });
+              if (sms.sent) {
+                smsSent += 1;
+                processedAny = true;
+              }
+            } catch (err) {
+              console.error("Questionnaire SMS failed", {
+                jobId: job.id,
+                templateId: tpl.id,
+                kind,
+                err,
+              });
+            }
           }
+        }
 
-          if (processedAny) {
-            await db
-              .update(jobs)
-              .set({ questionnaireSentAt: new Date(), updatedAt: new Date() })
-              .where(eq(jobs.id, job.id));
+        if (processedAny) {
+          const sentAt = new Date();
+          await db
+            .update(jobs)
+            .set(
+              isReminder
+                ? {
+                    questionnaireReminderCount: (job.questionnaireReminderCount ?? 0) + 1,
+                    questionnaireLastReminderAt: sentAt,
+                    updatedAt: sentAt,
+                  }
+                : { questionnaireSentAt: sentAt, updatedAt: sentAt },
+            )
+            .where(eq(jobs.id, job.id));
+          if (isReminder) {
+            questionnaireReminders += 1;
+          } else {
             questionnaires += 1;
           }
         }
@@ -380,6 +416,7 @@ export async function runDailyAutomations(db: Db, env: AppEnv) {
 
   return {
     questionnaires,
+    questionnaireReminders,
     reminders,
     customEmails,
     smsSent,

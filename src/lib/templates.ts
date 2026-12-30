@@ -291,6 +291,12 @@ export const TRIGGER_OPTIONS: readonly TriggerMeta[] = [
     description: "Uses each package's questionnaire timing before the event (booked jobs).",
   },
   {
+    value: "questionnaire_reminder",
+    label: "Questionnaire follow-up reminder",
+    description:
+      "Sends on each package's reminder schedule until the questionnaire is answered (booked jobs).",
+  },
+  {
     value: "final_payment_reminder",
     label: "Final payment reminder",
     description: "Uses each package's reminder timing before the final balance due date.",
@@ -354,6 +360,16 @@ export const SYSTEM_TEMPLATE_DEFAULTS: readonly SystemTemplateDefault[] = [
     subject: null,
     body: "{{studioName}}: Please fill out your questionnaire for {{jobTitle}}: {{portalUrl}}",
     ctaLabel: null,
+  },
+  {
+    systemKey: "questionnaire_reminder:email",
+    name: "Questionnaire follow-up reminder (Email)",
+    channel: "email",
+    trigger: "questionnaire_reminder",
+    offsetDays: null,
+    subject: "Quick reminder: your questionnaire",
+    body: "Hi {{clientFirstName}},\n\nJust popping in to remind y'all about the questionnaire for {{jobTitle}} on {{eventDate}}. It only takes about ten minutes, and it helps me plan photos that really feel like you.\n\nLet me know if you'd like me to send it to a different email, or if you need anything from me!",
+    ctaLabel: "Open the questionnaire",
   },
   {
     systemKey: "final_payment_reminder:email",
@@ -494,6 +510,8 @@ export function describeTrigger(
   switch (trigger) {
     case "questionnaire":
       return "Package questionnaire schedule";
+    case "questionnaire_reminder":
+      return "Package questionnaire reminder schedule";
     case "final_payment_reminder":
       return "Package final payment schedule";
     case "gallery_ready":
@@ -648,6 +666,7 @@ const rawTemplateFormSchema = z.object({
   channel: z.enum(["email", "sms"]),
   trigger: z.enum([
     "questionnaire",
+    "questionnaire_reminder",
     "final_payment_reminder",
     "gallery_ready",
     "before_event",
