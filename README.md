@@ -71,8 +71,9 @@ Open [http://localhost:4321](http://localhost:4321), create an account, and you�
 3. **Build, deploy, and upload secrets:**
    ```bash
    npm run deploy
-   npx wrangler secret bulk .env.local --name <CF_WORKER_NAME>
+   npm run secrets:push
    ```
+   `npm run secrets:push` uploads `.env.local` to your Worker but keeps the owner migration credential `DATABASE_URL_UNPOOLED` local. For production, switch `DATABASE_URL` to a restricted `crm_app` role first (see `scripts/create-app-db-role.sql`).
 4. **Trust your deployed URL in Neon Auth:**
    ```bash
    neon neon-auth domain add https://book.yourstudio.com
@@ -92,7 +93,7 @@ If you're using an AI coding assistant (Cursor, Claude Code, Codex, etc.), clone
 
 > Set up this Simple CRM repo for my own photography studio on Neon + Cloudflare Workers.
 > My studio domain is `book.yourstudio.com` (or use `*.workers.dev` if I don't have one yet).
-> Walk me through signing into Neon and Cloudflare if needed, create `.env.local` from `.env.example` with `CF_WORKER_NAME`, `CF_DOMAIN`, and generated `NEON_AUTH_COOKIE_SECRET` / `CRON_SECRET`, push the schema (`npm run db:push`), deploy the Worker (`npm run deploy`), upload secrets, and add the domain to Neon Auth trusted domains.
+> Walk me through signing into Neon and Cloudflare if needed, create `.env.local` from `.env.example` with `CF_WORKER_NAME`, `CF_DOMAIN`, and generated `NEON_AUTH_COOKIE_SECRET` / `CRON_SECRET`, push the schema (`npm run db:push`), deploy the Worker (`npm run deploy`), upload secrets (`npm run secrets:push`), and add the domain to Neon Auth trusted domains.
 
 ## Custom domain
 
@@ -115,7 +116,7 @@ To share a demo without exposing your real studio, deploy a second Worker from t
 
 1. Create a long-lived branch (`neon branches create --name demo --parent production`) and exempt it from the auto-expiry in `neon.ts`.
 2. Pull its connection strings into a gitignored `.env.demo` (`neon env pull --branch demo --file .env.demo -s postgres,auth`), then add `NEON_AUTH_COOKIE_SECRET`, `APP_URL`, `PUBLIC_APP_URL`, and the `DEMO_*` vars. Leave Resend, Twilio, and live PayPal keys out; keep `PAYPAL_MODE=sandbox` and `SIGNWELL_TEST_MODE=true`.
-3. `cloudflare.config.ts` switches Worker name and domain on `--mode demo`. Deploy with `npm run deploy:demo`, upload secrets with `npx wrangler secret bulk .env.demo --name simple-crm-demo`, and trust the demo domain on the branch (`neon neon-auth domain add https://crm-demo.yourstudio.com --branch demo`).
+3. `cloudflare.config.ts` switches Worker name and domain on `--mode demo`. Deploy with `npm run deploy:demo`, upload secrets with `npm run secrets:push:demo`, and trust the demo domain on the branch (`neon neon-auth domain add https://crm-demo.yourstudio.com --branch demo`).
 4. Keep `DEMO_*` unset on your studio Worker so the demo card never appears on your real login page.
 
 ## Security & Multi-Studio Accounts
@@ -158,12 +159,15 @@ DEMO_STUDIO_NAME="Cedar & Light Photography"
 
 ### Built-in security protections & deployment recommendations
 
-- **Security headers & CSRF** — `src/middleware.ts` enforces same-origin checks (`Origin`, `Sec-Fetch-Site`, and `Referer`) on state-changing requests and sets `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` (prevents leaking `/c/<token>` client portal tokens to external image hosts, Google Fonts, PayPal, or SignWell while preserving same-origin form `Origin` headers), HSTS on HTTPS, and `Cache-Control: no-store` + `X-Robots-Tag: noindex, nofollow` on `/app/*`, `/c/*`, and `/api/*`.
-- **PayPal verification** — Capture strictly verifies the payment belongs to the job token, matches the server-stored `providerOrderId`, and confirms `COMPLETED` status, `USD` currency, and exact amount before marking paid.
-- **SignWell webhooks** — `/api/webhooks/signwell` **fails closed** (`503`) unless `SIGNWELL_WEBHOOK_ID` is set, verifies HMAC + 5-minute timestamp freshness, matches strictly on `signwellDocumentId`, and re-fetches the authoritative document state from SignWell's API before updating signature status.
-- **Resend webhooks** — `/api/webhooks/resend` **fails closed** (`503`) unless `RESEND_WEBHOOK_SECRET` is set, verifies Svix HMAC-SHA256 signatures + 5-minute timestamp freshness, matches strictly on stored `providerMessageId`, and deduplicates retries by `svix-id`.
-- **Client portal link rotation** — Use **Regenerate link** on any job page (`/app/jobs/<id>`) to immediately revoke an old client portal link and issue a fresh token.
-- **Edge rate limiting** — The app includes best-effort per-isolate rate limiting on auth and client-portal routes; for production Cloudflare deployments, also add Cloudflare WAF Rate Limiting rules on `/api/auth/*` and `/api/c/*` for global edge enforcement.
+- **Two-Factor Authentication (TOTP 2FA) & Security Dashboard** — Enable authenticator-app 2FA (1Password, Apple Passwords, Google Authenticator, Authy) under **Settings → Security & 2FA**. QR codes are generated locally on the server (no third-party QR APIs), 8 single-use recovery codes are provided, TOTP codes enforce replay protection, and sign-ins from unrecognized IPs/browsers automatically email a security alert when Resend is configured.
+- **Password & Session Management** — Change your password and sign out other devices under **Settings → Security & 2FA**, or use **Forgot password?** on `/login` to reset it with an emailed code. Changing or resetting a password signs out other devices and emails a confirmation when Resend is configured. These controls are disabled for the shared demo account. See [SECURITY.md](./SECURITY.md#recovering-account-access) for recovery steps.
+- **Cloudflare Zero Trust Access (optional)** — You can also place Cloudflare Access in front of `/app*` and `/login*` and set `CF_ACCESS_TEAM_DOMAIN` + `CF_ACCESS_AUD` so the Worker verifies `Cf-Access-Jwt-Assertion` JWTs directly.
+- **Security headers & CSRF** — `src/middleware.ts` enforces same-origin checks (`Origin`, `Sec-Fetch-Site`, and `Referer`) on state-changing requests and sets `Content-Security-Policy` (with `upgrade-insecure-requests`), `Cross-Origin-Opener-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, HSTS on HTTPS, and `Cache-Control: no-store` + `X-Robots-Tag: noindex, nofollow` on `/app/*`, `/login*`, `/c/*`, `/book/*`, and `/api/*`.
+- **Encryption at rest** — Set a dedicated 32+ char `TOKEN_ENCRYPTION_KEY` (independent of `NEON_AUTH_COOKIE_SECRET`) to encrypt Google OAuth refresh tokens, private iCal feed URLs, and 2FA TOTP secrets with domain-separated AES-256-GCM keys.
+- **Bot protection & distributed edge rate limiting** — Set `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` to protect `/login`, `/signup`, `/book/*`, and `/api/intake/*` with Cloudflare Turnstile (with optional `INTAKE_WEBHOOK_SECRET` for Zapier/Make JSON webhooks). High-risk routes combine per-isolate limits with Cloudflare KV (`SESSION`) distributed rate limiting; pair with a Cloudflare WAF Rate Limiting rule on `/api/auth/*`, `/api/book/*`, `/api/intake/*`, and `/api/c/*`.
+- **Client portal link expiration & contract copies** — Client portal links automatically expire 90 days after job completion (configurable per job, or immediately revocable via **Regenerate link** / **Expire now**). Clients automatically receive an emailed HTML copy of their signed contract when they sign and again when counter-signed.
+- **Least-privilege DB role & encrypted backups** — Create a non-owner `crm_app` Postgres role for production with `neon roles create --name crm_app --access read_write` and verify it with `scripts/create-app-db-role.sql`, host any public demo in a separate Neon project, and configure `.github/workflows/db-backup.yml` for daily AES-256 encrypted backups to Cloudflare R2 / S3. See [SECURITY.md](./SECURITY.md) for the full self-hosting checklist.
+- **PayPal & Webhook verification** — PayPal capture strictly verifies job ownership, `providerOrderId`, `COMPLETED` status, `USD` currency, and exact amount. `/api/webhooks/signwell`, `/api/webhooks/resend`, `/api/webhooks/gallery`, and `/api/cron/daily` all **fail closed** when their secrets are unset.
 
 ## PayPal
 

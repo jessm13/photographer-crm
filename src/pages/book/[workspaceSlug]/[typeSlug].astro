@@ -1,7 +1,10 @@
 ---
 import "../../../styles/global.css";
+import AppFavicon from "../../../components/AppFavicon.astro";
+import TurnstileWidget from "../../../components/TurnstileWidget.astro";
 import { and, eq } from "drizzle-orm";
 import { bookings, bookingTypes, workspaces } from "../../../db/schema";
+import { resolveAppBrand } from "../../../lib/app-brand";
 import {
   brandCssVariables,
   googleFontsHref,
@@ -21,8 +24,10 @@ import {
   utcToZonedParts,
 } from "../../../lib/solar";
 import { resolveStudioName } from "../../../lib/studio";
+import { isTurnstileConfigured } from "../../../lib/turnstile";
 
 const { db, env } = await getAppContext(Astro);
+const appBrand = resolveAppBrand(env);
 const workspaceSlug = Astro.params.workspaceSlug!;
 const typeSlug = Astro.params.typeSlug!;
 
@@ -95,6 +100,7 @@ const defaultDayKey =
 
 const basePath = `/book/${encodeURIComponent(workspaceSlug)}/${encodeURIComponent(typeSlug)}`;
 const postAction = `/api/book/${encodeURIComponent(workspaceSlug)}/${encodeURIComponent(typeSlug)}`;
+const turnstileSiteKey = isTurnstileConfigured(env) ? env.TURNSTILE_SITE_KEY!.trim() : null;
 ---
 
 <!doctype html>
@@ -102,7 +108,7 @@ const postAction = `/api/book/${encodeURIComponent(workspaceSlug)}/${encodeURICo
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <AppFavicon brand={appBrand} />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href={googleFontsHref(brand)} rel="stylesheet" />
@@ -356,6 +362,8 @@ const postAction = `/api/book/${encodeURIComponent(workspaceSlug)}/${encodeURICo
                     placeholder="Share any details, location ideas, or questions."
                   ></textarea>
                 </div>
+
+                <TurnstileWidget siteKey={turnstileSiteKey} />
 
                 <button id="submitBookingBtn" class="btn btn-primary w-full" type="submit">
                   Confirm booking

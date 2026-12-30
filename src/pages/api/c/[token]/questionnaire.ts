@@ -1,11 +1,14 @@
 import type { APIRoute } from "astro";
 import { eq } from "drizzle-orm";
 import { jobs } from "../../../../db/schema";
-import { getJobByClientToken } from "../../../../lib/jobs";
+import {
+  getJobByClientToken,
+  isClientPortalExpired,
+} from "../../../../lib/jobs";
 import { DEFAULT_QUESTIONNAIRE } from "../../../../lib/payments-schedule";
 import { isQuestionRequired, normalizeAnswer } from "../../../../lib/questionnaire";
 import { getAppContext } from "../../../../lib/request";
-import { checkRateLimit, getClientIp } from "../../../../lib/security";
+import { checkEdgeRateLimit, getClientIp } from "../../../../lib/security";
 import {
   recordProposalEvent,
   sanitizeUserAgent,
@@ -18,7 +21,9 @@ export const POST: APIRoute = async (context) => {
   const safeToken = encodeURIComponent(token);
 
   const ip = getClientIp(context.request);
-  const rate = checkRateLimit(
+  const { db, kv } = await getAppContext(context);
+  const rate = await checkEdgeRateLimit(
+    kv,
     `portal:questionnaire:${ip}:${token}`,
     10,
     10 * 60_000,
@@ -27,9 +32,9 @@ export const POST: APIRoute = async (context) => {
     return context.redirect(`/c/${safeToken}?notice=rate_limited`);
   }
 
-  const { db } = await getAppContext(context);
   const job = await getJobByClientToken(db, token);
   if (!job) return new Response("Not found", { status: 404 });
+  if (isClientPortalExpired(job)) return new Response("Link expired", { status: 410 });
 
   if (job.status === "cancelled") {
     return context.redirect(`/c/${safeToken}?notice=job_cancelled`);

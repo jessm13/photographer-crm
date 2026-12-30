@@ -1,8 +1,20 @@
-export type AppEnv = {
+import { resolveAppBrand, type AppBrandEnv, type ResolvedAppBrand } from "./app-brand";
+
+export type AppEnv = AppBrandEnv & {
   DATABASE_URL: string;
   NEON_AUTH_BASE_URL: string;
   NEON_AUTH_COOKIE_SECRET: string;
+  /** Optional dedicated 32+ char key for AES-256-GCM encryption at rest (OAuth, iCal, MFA). */
+  TOKEN_ENCRYPTION_KEY?: string;
   APP_URL: string;
+  /** Optional Cloudflare Turnstile keys for bot protection on forms & login */
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  /** Optional Bearer secret allowing Zapier/Make JSON posts to /api/intake when Turnstile is on */
+  INTAKE_WEBHOOK_SECRET?: string;
+  /** Optional Cloudflare Access JWT verification (e.g. yourteam.cloudflareaccess.com + AUD tag) */
+  CF_ACCESS_TEAM_DOMAIN?: string;
+  CF_ACCESS_AUD?: string;
   RESEND_API_KEY?: string;
   /** Signing secret from Resend Webhooks (whsec_...) for /api/webhooks/resend */
   RESEND_WEBHOOK_SECRET?: string;
@@ -79,14 +91,38 @@ function processEnv(): Record<string, string | undefined> {
   }
 }
 
-export function readEnv(
+function mergeEnvSources(
   runtimeEnv?: Partial<AppEnv> | Record<string, string | undefined>,
-): AppEnv {
-  const merged = {
+): Record<string, string | undefined> {
+  // When running on Cloudflare Workers, `cloudflare:workers` env holds the worker's
+  // authoritative secrets & bindings — never let build-time `.env.local` values leak
+  // through `import.meta.env` (e.g. studio secrets leaking into `--mode demo` builds).
+  if (
+    runtimeEnv &&
+    ("ASSETS" in runtimeEnv ||
+      "SESSION" in runtimeEnv ||
+      "IMAGES" in runtimeEnv ||
+      ("DATABASE_URL" in runtimeEnv && "APP_URL" in runtimeEnv))
+  ) {
+    return { ...runtimeEnv } as Record<string, string | undefined>;
+  }
+  return {
     ...(import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env,
     ...processEnv(),
     ...runtimeEnv,
   } as Record<string, string | undefined>;
+}
+
+export function readAppBrand(
+  runtimeEnv?: Partial<AppEnv> | Record<string, string | undefined>,
+): ResolvedAppBrand {
+  return resolveAppBrand(mergeEnvSources(runtimeEnv));
+}
+
+export function readEnv(
+  runtimeEnv?: Partial<AppEnv> | Record<string, string | undefined>,
+): AppEnv {
+  const merged = mergeEnvSources(runtimeEnv);
 
   const databaseUrl = merged.DATABASE_URL;
   const authBaseUrl = merged.NEON_AUTH_BASE_URL;
@@ -104,7 +140,13 @@ export function readEnv(
     DATABASE_URL: databaseUrl,
     NEON_AUTH_BASE_URL: authBaseUrl,
     NEON_AUTH_COOKIE_SECRET: cookieSecret,
+    TOKEN_ENCRYPTION_KEY: merged.TOKEN_ENCRYPTION_KEY,
     APP_URL: appUrl,
+    TURNSTILE_SITE_KEY: merged.TURNSTILE_SITE_KEY,
+    TURNSTILE_SECRET_KEY: merged.TURNSTILE_SECRET_KEY,
+    INTAKE_WEBHOOK_SECRET: merged.INTAKE_WEBHOOK_SECRET,
+    CF_ACCESS_TEAM_DOMAIN: merged.CF_ACCESS_TEAM_DOMAIN,
+    CF_ACCESS_AUD: merged.CF_ACCESS_AUD,
     RESEND_API_KEY: merged.RESEND_API_KEY,
     RESEND_WEBHOOK_SECRET: merged.RESEND_WEBHOOK_SECRET,
     EMAIL_FROM: merged.EMAIL_FROM ?? "Simple CRM <onboarding@resend.dev>",
@@ -123,6 +165,11 @@ export function readEnv(
     GOOGLE_CLIENT_ID: merged.GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET: merged.GOOGLE_CLIENT_SECRET,
     ALLOW_SIGNUP: merged.ALLOW_SIGNUP,
+    APP_NAME: merged.APP_NAME,
+    APP_LOGO_URL: merged.APP_LOGO_URL,
+    APP_FAVICON_URL: merged.APP_FAVICON_URL,
+    APP_FAVICON_ICO_URL: merged.APP_FAVICON_ICO_URL,
+    APP_APPLE_TOUCH_ICON_URL: merged.APP_APPLE_TOUCH_ICON_URL,
     DEMO_LOGIN_ENABLED: merged.DEMO_LOGIN_ENABLED,
     DEMO_EMAIL: merged.DEMO_EMAIL,
     DEMO_PASSWORD: merged.DEMO_PASSWORD,
