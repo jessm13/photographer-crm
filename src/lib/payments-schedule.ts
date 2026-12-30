@@ -34,6 +34,54 @@ export function planPayments(
   ];
 }
 
+/** Sales tax on a subtotal, rounded to the cent. basisPoints: 825 = 8.25%. */
+export function salesTaxCents(subtotalCents: number, basisPoints: number): number {
+  if (!basisPoints || basisPoints <= 0) return 0;
+  return Math.round((subtotalCents * basisPoints) / 10_000);
+}
+
+/**
+ * Plan payments with sales tax added to each one, the way Sprout invoices do:
+ * a $250 retainer at 8.25% is charged as $270.63, and the final payment covers the rest
+ * of the taxed total so the payments always add up exactly.
+ */
+export function planPaymentsWithTax(
+  subtotalCents: number,
+  taxBasisPoints: number,
+  schedule: PaymentSchedule,
+  eventDate: Date,
+): { totalCents: number; taxCents: number; payments: PlannedPayment[] } {
+  const taxCents = salesTaxCents(subtotalCents, taxBasisPoints);
+  const totalCents = subtotalCents + taxCents;
+  const planned = planPayments(subtotalCents, schedule, eventDate);
+  if (taxCents === 0 || planned.length === 0) {
+    return { totalCents, taxCents, payments: planned };
+  }
+  let allocated = 0;
+  const payments = planned.map((p, i) => {
+    const amountCents =
+      i === planned.length - 1
+        ? totalCents - allocated
+        : p.amountCents + salesTaxCents(p.amountCents, taxBasisPoints);
+    allocated += amountCents;
+    return { ...p, amountCents };
+  });
+  return { totalCents, taxCents, payments };
+}
+
+/** Parse a percent like "8.25" into basis points (825). Returns null if invalid. */
+export function parseTaxPercent(raw: string): number | null {
+  const trimmed = raw.trim().replace(/%$/, "");
+  if (!trimmed) return 0;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n < 0 || n > 25) return null;
+  return Math.round(n * 100);
+}
+
+export function formatTaxPercent(basisPoints: number): string {
+  return (basisPoints / 100).toFixed(3).replace(/\.?0+$/, "");
+}
+
 export function amountPaid(payments: { status: string; amountCents: number }[]): number {
   return payments
     .filter((p) => p.status === "completed")
@@ -71,6 +119,9 @@ export function describeSchedule(schedule: PaymentSchedule): string {
     schedule.retainerType === "fixed"
       ? `$${(schedule.retainerValue / 100).toFixed(0)} retainer`
       : `${schedule.retainerValue}% retainer`;
+  if (schedule.finalDueDaysBefore === 0) {
+    return `${retainer}, balance due by the session date (can be paid early)`;
+  }
   return `${retainer}, balance due ${schedule.finalDueDaysBefore} days before`;
 }
 
@@ -112,6 +163,17 @@ export const DEFAULT_EXTENDED_FAMILY_AUTOMATIONS: PackageAutomations = {
   questionnaireDaysBefore: 14,
   finalReminderDaysBeforeDue: 7,
 };
+
+/** The Jessica Martin: $250 retainer to book, balance due by the session date. */
+export const STUDIO_SESSION_SCHEDULE: PaymentSchedule = {
+  mode: "retainer_then_final",
+  retainerType: "fixed",
+  retainerValue: 25_000,
+  finalDueDaysBefore: 0,
+};
+
+/** Texas sales tax as charged on Sprout invoices (8.25%). */
+export const STUDIO_SALES_TAX_BASIS_POINTS = 825;
 
 export const DEFAULT_CONTRACT = `Photography Agreement
 

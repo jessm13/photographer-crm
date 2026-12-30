@@ -190,6 +190,8 @@ export const workspaces = pgTable(
     /** Neon Auth user id (neon_auth.user) */
     ownerUserId: text("owner_user_id").notNull(),
   timezone: text("timezone").notNull().default("America/Denver"),
+  /** Sales tax added to client totals, in basis points (825 = 8.25%); 0 = none */
+  salesTaxBasisPoints: integer("sales_tax_basis_points").notNull().default(0),
   /** Display studio name (e.g. "Dylan M Howell Photography") */
   businessName: text("business_name"),
   /** Legal entity name for contracts (e.g. "Dylan M Howell Photography, LLC") */
@@ -345,7 +347,10 @@ export const jobs = pgTable(
     status: jobStatusEnum("status").notNull().default("lead"),
     eventDate: timestamp("event_date", { withTimezone: true }).notNull(),
     /** Snapshot of package pricing at booking time */
+    /** Total the client pays, including sales tax */
     packageTotalCents: integer("package_total_cents").notNull(),
+    /** Sales tax included in packageTotalCents */
+    taxCents: integer("tax_cents").notNull().default(0),
     paymentSchedule: jsonb("payment_schedule").$type<PaymentSchedule>().notNull(),
     automations: jsonb("automations").$type<PackageAutomations>().notNull(),
     /** Public client portal token */

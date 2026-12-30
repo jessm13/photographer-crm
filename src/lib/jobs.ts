@@ -15,7 +15,7 @@ import {
   type ProposalSnapshot,
 } from "../db/schema";
 import { createClientToken, createId } from "./id";
-import { planPayments } from "./payments-schedule";
+import { planPaymentsWithTax } from "./payments-schedule";
 import {
   canClientEditProposalSelection,
   describePaymentTerms,
@@ -123,8 +123,15 @@ export async function createJobFromPackage(db: Db, input: CreateJobInput) {
 
   const clientId = await upsertJobClient(db, input);
 
-  const totalCents = input.packageTotalCents ?? pkg.priceCents;
+  const subtotalCents = input.packageTotalCents ?? pkg.priceCents;
   const schedule = pkg.paymentSchedule as PaymentSchedule;
+  const priced = planPaymentsWithTax(
+    subtotalCents,
+    workspace.salesTaxBasisPoints ?? 0,
+    schedule,
+    input.eventDate,
+  );
+  const totalCents = priced.totalCents;
   const automations = pkg.automations as PackageAutomations;
   const jobId = createId();
   const clientToken = createClientToken();
@@ -160,6 +167,7 @@ export async function createJobFromPackage(db: Db, input: CreateJobInput) {
     status: "proposal",
     eventDate: input.eventDate,
     packageTotalCents: totalCents,
+    taxCents: priced.taxCents,
     paymentSchedule: schedule,
     automations,
     clientToken,
@@ -167,7 +175,7 @@ export async function createJobFromPackage(db: Db, input: CreateJobInput) {
     notes: input.notes,
   });
 
-  const planned = planPayments(totalCents, schedule, input.eventDate);
+  const planned = priced.payments;
   if (planned.length) {
     await db.insert(payments).values(
       planned.map((p) => ({
@@ -300,9 +308,16 @@ export async function applyProposalSelection(
     });
   }
 
-  const totalCents =
+  const subtotalCents =
     chosenOption.priceCents +
     chosenAddons.reduce((sum, addon) => sum + addon.priceCents, 0);
+  const priced = planPaymentsWithTax(
+    subtotalCents,
+    job.workspace.salesTaxBasisPoints ?? 0,
+    job.paymentSchedule,
+    job.eventDate,
+  );
+  const totalCents = priced.totalCents;
 
   const selection: ProposalSelection = {
     packageOptionId: chosenOption.id,
@@ -335,6 +350,7 @@ export async function applyProposalSelection(
     .set({
       proposalSelection: selection,
       packageTotalCents: totalCents,
+      taxCents: priced.taxCents,
       contractBody,
       // Reset any unsigned SignWell document so the new contract is signed.
       signwellDocumentId: null,
@@ -348,7 +364,7 @@ export async function applyProposalSelection(
     .delete(payments)
     .where(and(eq(payments.jobId, job.id), ne(payments.status, "completed")));
 
-  const planned = planPayments(totalCents, job.paymentSchedule, job.eventDate);
+  const planned = priced.payments;
   if (planned.length) {
     await db.insert(payments).values(
       planned.map((p) => ({

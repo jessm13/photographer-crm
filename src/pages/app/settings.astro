@@ -27,6 +27,7 @@ import {
   normalizeWebsiteUrl,
   resolveStudioName,
 } from "../../lib/studio";
+import { formatTaxPercent, parseTaxPercent } from "../../lib/payments-schedule";
 import { requirePhotographerOrRedirect } from "../../lib/request";
 
 const auth = await requirePhotographerOrRedirect(Astro);
@@ -59,6 +60,7 @@ const settingsSchema = z.object({
   brandHeadingFont: z.string().trim().max(64),
   brandBodyFont: z.string().trim().max(64),
   defaultGalleryProvider: z.string().trim().max(40),
+  salesTaxPercent: z.string().trim().max(10),
 });
 
 if (Astro.request.method === "POST") {
@@ -80,6 +82,9 @@ if (Astro.request.method === "POST") {
     brandHeadingFont: String(form.get("brandHeadingFont") ?? ""),
     brandBodyFont: String(form.get("brandBodyFont") ?? ""),
     defaultGalleryProvider: String(form.get("defaultGalleryProvider") ?? ""),
+    salesTaxPercent: String(
+      form.get("salesTaxPercent") ?? formatTaxPercent(workspace.salesTaxBasisPoints ?? 0),
+    ),
   });
 
   if (!parsed.success) {
@@ -110,6 +115,11 @@ if (Astro.request.method === "POST") {
     }
   }
 
+  const salesTaxBasisPoints = parseTaxPercent(data.salesTaxPercent);
+  if (salesTaxBasisPoints === null) {
+    return Astro.redirect("/app/settings?notice=invalid_sales_tax");
+  }
+
   const instagramHandle = normalizeInstagramHandle(data.instagramHandle);
   const brandAccentColor = normalizeHexColor(data.brandAccentColor);
   const brandBackgroundColor = normalizeHexColor(data.brandBackgroundColor);
@@ -134,6 +144,7 @@ if (Astro.request.method === "POST") {
       timezone: data.timezone,
       defaultContractBody: data.defaultContractBody,
       defaultGalleryProvider,
+      salesTaxBasisPoints,
       brandLogoUrl: validatedLogoUrl,
       brandAccentColor,
       brandBackgroundColor,
@@ -327,6 +338,20 @@ const selectedDefaultGalleryProvider =
                 Available as <code>{"{{studioPhone}}"}</code>.
               </p>
             </div>
+          </div>
+          <div class="field max-w-xs">
+            <label for="salesTaxPercent">Sales tax (%)</label>
+            <input
+              id="salesTaxPercent"
+              name="salesTaxPercent"
+              inputmode="decimal"
+              maxlength="10"
+              placeholder="8.25"
+              value={formatTaxPercent(workspace.salesTaxBasisPoints ?? 0)}
+            />
+            <p class="text-xs text-[var(--color-ink-muted)]">
+              Added to each client's total and to every payment, including the retainer. Use 0 for no tax.
+            </p>
           </div>
           <div class="grid gap-5 sm:grid-cols-2">
             <div class="field">

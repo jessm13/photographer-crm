@@ -343,6 +343,7 @@ const remainingBalance = balanceDueCents(job.packageTotalCents, job.payments);
             data-proposal-picker
             data-schedule={JSON.stringify(job.paymentSchedule)}
             data-final-due-label={finalDueDateLabel}
+            data-tax-bp={String(workspace.salesTaxBasisPoints ?? 0)}
           >
             <fieldset class="space-y-3">
               <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -494,6 +495,12 @@ const remainingBalance = balanceDueCents(job.packageTotalCents, job.payments);
                   <span>{formatCents(addon.priceCents)}</span>
                 </li>
               ))}
+              {job.taxCents > 0 && (
+                <li class="flex items-baseline justify-between gap-3 text-[var(--color-ink-muted)]">
+                  <span>Sales tax</span>
+                  <span>{formatCents(job.taxCents)}</span>
+                </li>
+              )}
               <li class="flex items-baseline justify-between gap-3 border-t border-[var(--color-line)] pt-2 text-base font-semibold">
                 <span>Total</span>
                 <span>{formatCents(job.packageTotalCents)}</span>
@@ -507,7 +514,12 @@ const remainingBalance = balanceDueCents(job.packageTotalCents, job.payments);
         ) : (
           <section class="panel mt-8 space-y-3">
             <h2 class="text-lg font-semibold">Package</h2>
-            <p>{job.package?.name ?? "Custom package"} — {formatCents(job.packageTotalCents)}</p>
+            <p>
+              {job.package?.name ?? "Custom package"} — {formatCents(job.packageTotalCents)}
+              {job.taxCents > 0 && (
+                <span class="text-sm text-[var(--color-ink-muted)]"> (includes {formatCents(job.taxCents)} sales tax)</span>
+              )}
+            </p>
             <p class="text-sm text-[var(--color-ink-muted)]">
               {describeSchedule(job.paymentSchedule)}
             </p>
@@ -829,6 +841,8 @@ const remainingBalance = balanceDueCents(job.packageTotalCents, job.payments);
     const summaryTotal = picker.querySelector<HTMLElement>("[data-summary-total]");
     const summarySchedule = picker.querySelector<HTMLElement>("[data-summary-schedule]");
     const finalDueLabel = picker.dataset.finalDueLabel ?? "";
+    const taxBp = Number(picker.dataset.taxBp ?? "0") || 0;
+    const taxOn = (cents: number) => Math.round((cents * taxBp) / 10_000);
 
     let schedule: ScheduleData = { mode: "pay_in_full" };
     try {
@@ -888,15 +902,22 @@ const remainingBalance = balanceDueCents(job.packageTotalCents, job.payments);
         summaryLines.appendChild(makeLine(`+ ${addonName}`, fmt(addonCents), true));
       }
 
+      const subtotalCents = totalCents;
+      const taxCents = taxOn(subtotalCents);
+      if (taxCents > 0) {
+        summaryLines.appendChild(makeLine("Sales tax", fmt(taxCents), true));
+        totalCents += taxCents;
+      }
       summaryTotal.textContent = fmt(totalCents);
 
       if (schedule.mode === "pay_in_full") {
         summarySchedule.textContent = `${fmt(totalCents)} due in full on booking.`;
       } else {
-        const retainerCents =
+        const baseRetainer =
           schedule.retainerType === "fixed"
-            ? Math.min(schedule.retainerValue, totalCents)
-            : Math.round((totalCents * schedule.retainerValue) / 100);
+            ? Math.min(schedule.retainerValue, subtotalCents)
+            : Math.round((subtotalCents * schedule.retainerValue) / 100);
+        const retainerCents = Math.min(baseRetainer + taxOn(baseRetainer), totalCents);
         const finalCents = Math.max(totalCents - retainerCents, 0);
         const duePart = finalDueLabel
           ? `due ${finalDueLabel}`

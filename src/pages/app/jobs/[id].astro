@@ -269,6 +269,9 @@ function eventDotClass(tone: "neutral" | "accent" | "success" | "warn"): string 
                 ? `Awaiting selection (${proposalPriceRange(job.proposalSnapshot.options)})`
                 : formatCents(job.packageTotalCents)
             }
+            {job.taxCents > 0 && !awaitingSelection && (
+              <span class="text-xs text-[var(--color-ink-muted)]"> incl. {formatCents(job.taxCents)} tax</span>
+            )}
           </p>
         </div>
         <div>
@@ -296,6 +299,12 @@ function eventDotClass(tone: "neutral" | "accent" | "success" | "warn"): string 
                   </li>
                 ))}
               </ul>
+            )}
+            {job.taxCents > 0 && (
+              <div class="flex items-baseline justify-between gap-3 text-[var(--color-ink-muted)]">
+                <span>Sales tax</span>
+                <span>{formatCents(job.taxCents)}</span>
+              </div>
             )}
             <div class="flex items-baseline justify-between gap-3 border-t border-[var(--color-line)] pt-2 font-semibold">
               <span>Total</span>

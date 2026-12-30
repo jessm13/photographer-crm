@@ -1,15 +1,15 @@
 ---
 import AppLayout from "../../../layouts/AppLayout.astro";
 import ProposalTemplateForm from "../../../components/ProposalTemplateForm.astro";
-import { createId } from "../../../lib/id";
 import { resolveError } from "../../../lib/notices";
-import {
-  DEFAULT_WEDDING_AUTOMATIONS,
-  DEFAULT_WEDDING_SCHEDULE,
-} from "../../../lib/payments-schedule";
+import { STUDIO_SESSION_SCHEDULE } from "../../../lib/payments-schedule";
 import { buildWeddingProposalPreset } from "../../../lib/proposals";
-import { DEFAULT_QUESTIONNAIRE_REMINDERS } from "../../../lib/questionnaire";
 import { STARTER_QUESTIONNAIRE } from "../../../lib/questionnaire-presets";
+import {
+  STUDIO_AUTOMATIONS,
+  studioAddons,
+  studioSessionOptions,
+} from "../../../lib/studio-packages";
 import { requirePhotographerOrRedirect } from "../../../lib/request";
 
 const auth = await requirePhotographerOrRedirect(Astro);
@@ -24,26 +24,12 @@ const initial = useWeddingPreset
   : {
       name: "",
       intro: null,
-      packageSectionTitle: "Choose your package",
+      packageSectionTitle: "Choose your session",
       addonsSectionTitle: "Optional add-ons",
-      options: [
-        {
-          id: createId(),
-          name: "",
-          description: "",
-          priceCents: 0,
-          badge: "",
-        },
-      ],
-      addons: [],
-      paymentSchedule: DEFAULT_WEDDING_SCHEDULE,
-      automations: {
-        ...DEFAULT_WEDDING_AUTOMATIONS,
-        ...DEFAULT_QUESTIONNAIRE_REMINDERS,
-        questionnaireReminderDaysBefore: [
-          ...DEFAULT_QUESTIONNAIRE_REMINDERS.questionnaireReminderDaysBefore,
-        ],
-      },
+      options: studioSessionOptions(),
+      addons: studioAddons(),
+      paymentSchedule: STUDIO_SESSION_SCHEDULE,
+      automations: STUDIO_AUTOMATIONS,
       contractBody: null,
       questionnaireTemplate: STARTER_QUESTIONNAIRE,
       active: true,

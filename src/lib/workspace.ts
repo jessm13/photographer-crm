@@ -9,16 +9,17 @@ import {
 import { createId } from "./id";
 import {
   DEFAULT_CONTRACT,
-  DEFAULT_EXTENDED_FAMILY_AUTOMATIONS,
-  DEFAULT_EXTENDED_FAMILY_SCHEDULE,
-  DEFAULT_PORTRAIT_BASIC_AUTOMATIONS,
-  DEFAULT_PORTRAIT_BASIC_SCHEDULE,
-  DEFAULT_QUESTIONNAIRE,
-  DEFAULT_WEDDING_AUTOMATIONS,
-  DEFAULT_WEDDING_SCHEDULE,
+  STUDIO_SALES_TAX_BASIS_POINTS,
+  STUDIO_SESSION_SCHEDULE,
 } from "./payments-schedule";
 import { seedDefaultProposalTemplates } from "./proposals";
 import { ensureDefaultBookingTypes } from "./scheduling";
+import { STARTER_QUESTIONNAIRE } from "./questionnaire-presets";
+import {
+  FULL_SESSION_CENTS,
+  HALF_SESSION_CENTS,
+  STUDIO_AUTOMATIONS,
+} from "./studio-packages";
 import { ensureDefaultMessageTemplates } from "./templates";
 
 function slugify(input: string): string {
@@ -110,6 +111,7 @@ export async function ensureWorkspaceForUser(
       photographerName,
       contactEmail: user.email || null,
       defaultContractBody: DEFAULT_CONTRACT,
+      salesTaxBasisPoints: STUDIO_SALES_TAX_BASIS_POINTS,
     })
     .returning();
 
@@ -132,38 +134,26 @@ export async function seedDefaultPackages(db: Db, workspaceId: string) {
     {
       id: createId(),
       workspaceId,
-      name: "Wedding Photography",
-      description: "Full wedding coverage with retainer and final payment.",
-      category: "wedding",
-      priceCents: 450_000,
-      paymentSchedule: DEFAULT_WEDDING_SCHEDULE,
-      automations: DEFAULT_WEDDING_AUTOMATIONS,
-      questionnaireTemplate: DEFAULT_QUESTIONNAIRE,
+      name: "Half Session",
+      description: "1 hour, 1 flexible location, 2 outfits, at least 60 digital images.",
+      category: "portrait",
+      priceCents: HALF_SESSION_CENTS,
+      paymentSchedule: STUDIO_SESSION_SCHEDULE,
+      automations: STUDIO_AUTOMATIONS,
+      questionnaireTemplate: STARTER_QUESTIONNAIRE,
       sortOrder: 0,
     },
     {
       id: createId(),
       workspaceId,
-      name: "Portrait Session (Basic)",
-      description: "Standard portrait session — paid in full when booking.",
+      name: "Full Session",
+      description: "2 hours, 1 to 2 locations, 3 to 5 outfits, at least 100 digital images.",
       category: "portrait",
-      priceCents: 45_000,
-      paymentSchedule: DEFAULT_PORTRAIT_BASIC_SCHEDULE,
-      automations: DEFAULT_PORTRAIT_BASIC_AUTOMATIONS,
-      questionnaireTemplate: DEFAULT_QUESTIONNAIRE,
+      priceCents: FULL_SESSION_CENTS,
+      paymentSchedule: STUDIO_SESSION_SCHEDULE,
+      automations: STUDIO_AUTOMATIONS,
+      questionnaireTemplate: STARTER_QUESTIONNAIRE,
       sortOrder: 1,
-    },
-    {
-      id: createId(),
-      workspaceId,
-      name: "Extended Family Session",
-      description: "Larger family session — retainer now, balance 7 days before.",
-      category: "portrait",
-      priceCents: 85_000,
-      paymentSchedule: DEFAULT_EXTENDED_FAMILY_SCHEDULE,
-      automations: DEFAULT_EXTENDED_FAMILY_AUTOMATIONS,
-      questionnaireTemplate: DEFAULT_QUESTIONNAIRE,
-      sortOrder: 2,
     },
   ]);
 }

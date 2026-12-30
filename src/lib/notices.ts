@@ -6,6 +6,7 @@
 export const NOTICE_MESSAGES = {
   saved: "Settings saved.",
   studio_name_required: "Please enter a studio name.",
+  invalid_sales_tax: "Please enter sales tax as a percent between 0 and 25, like 8.25.",
   invalid_timezone: "Please enter a valid IANA timezone (e.g. America/Denver).",
   invalid_logo_url: "Logo URL must be a valid public https:// URL.",
   invalid_website_url: "Website URL must be a valid public website address (e.g. https://yourstudio.com).",

@@ -24,6 +24,7 @@ import {
   type QuestionnaireQuestion,
 } from "./questionnaire";
 import { buildStudioMergeVars, type WorkspaceStudioInfo } from "./studio";
+import { buildStudioProposalPresets } from "./studio-packages";
 
 const optionSchema = z.object({
   id: z.string().trim().min(1).max(64),
@@ -123,23 +124,25 @@ export async function seedDefaultProposalTemplates(db: Db, workspaceId: string) 
   });
   if (existing) return;
 
-  const preset = buildWeddingProposalPreset();
-  await db.insert(proposalTemplates).values({
-    id: createId(),
-    workspaceId,
-    name: preset.name,
-    intro: preset.intro,
-    packageSectionTitle: preset.packageSectionTitle,
-    addonsSectionTitle: preset.addonsSectionTitle,
-    options: preset.options,
-    addons: preset.addons,
-    paymentSchedule: preset.paymentSchedule,
-    automations: preset.automations,
-    contractBody: preset.contractBody,
-    questionnaireTemplate: preset.questionnaireTemplate,
-    active: preset.active,
-    sortOrder: 0,
-  });
+  const presets = buildStudioProposalPresets();
+  await db.insert(proposalTemplates).values(
+    presets.map((preset, i) => ({
+      id: createId(),
+      workspaceId,
+      name: preset.name,
+      intro: preset.intro,
+      packageSectionTitle: preset.packageSectionTitle,
+      addonsSectionTitle: preset.addonsSectionTitle,
+      options: preset.options,
+      addons: preset.addons,
+      paymentSchedule: preset.paymentSchedule,
+      automations: preset.automations,
+      contractBody: preset.contractBody,
+      questionnaireTemplate: preset.questionnaireTemplate,
+      active: preset.active,
+      sortOrder: i,
+    })),
+  );
 }
 
 export type ProposalTemplateParseResult =
@@ -463,9 +466,13 @@ export function describePaymentTerms(schedule: PaymentSchedule): string {
   if (schedule.mode === "pay_in_full") {
     return "Payment in full reserves the session date.";
   }
+  const balanceDue =
+    schedule.finalDueDaysBefore === 0
+      ? "balance due by the session date"
+      : `balance due ${schedule.finalDueDaysBefore} days before the event`;
   return schedule.retainerType === "fixed"
-    ? `$${(schedule.retainerValue / 100).toFixed(2)} retainer due to book; balance due ${schedule.finalDueDaysBefore} days before the event.`
-    : `${schedule.retainerValue}% retainer due to book; balance due ${schedule.finalDueDaysBefore} days before the event.`;
+    ? `$${(schedule.retainerValue / 100).toFixed(2)} retainer due to book; ${balanceDue}.`
+    : `${schedule.retainerValue}% retainer due to book; ${balanceDue}.`;
 }
 
 export function renderProposalContract(params: {
